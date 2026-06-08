@@ -1,0 +1,1528 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>不动产三维地图 - 完整功能版</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; font-family: 'Noto Sans SC', 'Microsoft YaHei', sans-serif; }
+.app { width: 100%; height: 100%; position: relative; }
+
+.viewport {
+  position: absolute; inset: 0;
+  background-image: url('98debc1bcc41b2c3eaee498e9fa07abf.png');
+  background-size: cover; background-position: center; background-repeat: no-repeat;
+  cursor: crosshair;
+}
+.viewport.fly-in { transform: scale(1.35); filter: brightness(1.08); }
+
+/* 测量临时点和线 */
+.measure-temp-point {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #ff6600;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 25;
+  pointer-events: none;
+}
+.measure-temp-line {
+  position: absolute;
+  height: 2px;
+  background: #ff6600;
+  transform-origin: left center;
+  z-index: 24;
+  pointer-events: none;
+}
+.measure-temp-save {
+  position: fixed;
+  bottom: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #20a870;
+  color: #fff;
+  border: none;
+  padding: 8px 20px;
+  border-radius: 8px;
+  z-index: 200;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.draw-overlay {
+  position: absolute;
+  border: 3px solid rgba(74,138,212,0.9);
+  background: rgba(74,138,212,0.15);
+  box-shadow: 0 0 0 9999px rgba(0,0,0,0.3);
+  cursor: move;
+  display: none;
+  z-index: 15;
+}
+.draw-overlay.active { display: block; }
+.draw-overlay.has-texture {
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  border-color: #20a870;
+}
+.draw-overlay.has-texture::before {
+  content: '已贴图 ✓';
+  position: absolute;
+  top: -24px;
+  left: 0;
+  background: #20a870;
+  color: #fff;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.draw-point {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #ff6600;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  box-shadow: 0 0 5px rgba(0,0,0,0.5);
+  pointer-events: none;
+  font-size: 10px;
+  color: #fff;
+  text-align: center;
+  line-height: 12px;
+  font-weight: bold;
+}
+
+.draw-tip {
+  position: fixed;
+  bottom: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,0.75);
+  color: #fff;
+  padding: 8px 20px;
+  border-radius: 8px;
+  font-size: 13px;
+  z-index: 100;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.project-info {
+  position: absolute; top: 16px; left: 16px; z-index: 20;
+  background: rgba(255,255,255,0.88); backdrop-filter: blur(16px);
+  border: 1px solid rgba(60,130,210,0.2); border-radius: 12px;
+  padding: 14px 18px; min-width: 260px;
+}
+.project-info-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.project-info-row + .project-info-row { border-top: 1px solid rgba(60,130,210,0.08); }
+.pi-icon { width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 11px; flex-shrink: 0; }
+.pi-icon.blue { background: rgba(60,140,220,0.1); color: #3a8ed4; }
+.pi-icon.teal { background: rgba(20,170,170,0.1); color: #18a0a0; }
+.pi-icon.gold { background: rgba(200,160,60,0.1); color: #b8a030; }
+.pi-label { font-size: 11px; color: #7aa0c0; flex-shrink: 0; }
+.pi-value { font-size: 13px; color: #1a3a5e; font-weight: 600; }
+.pi-value.highlight { color: #2a78c0; }
+
+.toolbar-left {
+  position: absolute; top: 50%; left: 16px; transform: translateY(-50%); z-index: 20;
+  display: flex; flex-direction: column; gap: 4px;
+  background: rgba(255,255,255,0.85); backdrop-filter: blur(16px);
+  border: 1px solid rgba(60,130,210,0.15); border-radius: 14px; padding: 8px;
+}
+.tb-btn {
+  width: 46px; height: 46px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  color: #4a8ad4; font-size: 18px; cursor: pointer;
+  transition: all 0.2s ease; border: none; background: transparent;
+}
+.tb-btn:hover { background: rgba(60,140,220,0.1); color: #2a78c0; }
+.tb-btn.active { background: linear-gradient(135deg, #2a78c0, #4a9ee0); color: #fff; }
+.tb-divider { width: 28px; height: 1px; background: rgba(60,130,210,0.15); margin: 3px auto; }
+
+.compass-box { position: absolute; bottom: 56px; left: 16px; z-index: 20; cursor: pointer; }
+.compass-box img { width: 64px; height: 64px; }
+
+.panel-submenu {
+  position: absolute; left: 72px; z-index: 25;
+  background: rgba(255,255,255,0.92); backdrop-filter: blur(16px);
+  border: 1px solid rgba(60,130,210,0.15); border-radius: 12px;
+  padding: 6px; min-width: 110px;
+  display: none;
+}
+.panel-submenu.show { display: block; }
+.ps-item { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 8px; cursor: pointer; color: #4a6a8a; font-size: 13px; }
+.ps-item:hover { background: rgba(60,140,220,0.08); color: #2a78c0; }
+
+.right-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 30;
+  width: 320px;
+  background: rgba(255,255,255,0.95); backdrop-filter: blur(16px);
+  border-left: 1px solid rgba(60,130,210,0.12);
+  display: flex; flex-direction: column;
+  transform: translateX(100%); opacity: 0;
+  transition: transform 0.3s ease, opacity 0.3s ease;
+}
+.right-panel.show { transform: translateX(0); opacity: 1; }
+.rp-header { padding: 16px 18px; border-bottom: 1px solid rgba(60,130,210,0.1); display: flex; justify-content: space-between; align-items: center; }
+.rp-title { font-size: 14px; font-weight: 600; color: #1a3a5e; }
+.rp-close { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: #7aa0c0; cursor: pointer; background: none; border: none; }
+.rp-close:hover { background: rgba(60,130,210,0.1); }
+.rp-body { flex: 1; overflow-y: auto; padding: 12px 16px; }
+
+.lp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.lp-table th { background: rgba(60,140,220,0.06); color: #4a8ad4; padding: 8px 10px; text-align: left; }
+.lp-table td { padding: 9px 10px; color: #3a5a7a; border-bottom: 1px solid rgba(60,130,210,0.06); }
+.lp-tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10.5px; font-weight: 600; }
+.lp-tag.green { background: rgba(52,211,153,0.1); color: #20a870; }
+.lp-tag.blue { background: rgba(60,140,220,0.1); color: #3a8ed4; }
+.lp-tag.orange { background: rgba(220,160,40,0.1); color: #c8a020; }
+
+.view-direction { display: grid; grid-template-areas: ". nw n ne ." "w . c . e" ". sw s se ."; grid-template-columns: 1fr 1fr 1fr 1fr 1fr; gap: 6px; max-width: 240px; margin: 0 auto; }
+.vd-btn { border-radius: 10px; border: 1px solid rgba(60,130,210,0.15); background: rgba(60,140,220,0.04); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 12px; color: #4a8ad4; }
+.vd-btn.center { background: linear-gradient(135deg, #2a78c0, #4a9ee0); color: #fff; }
+
+.status-bar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; gap: 20px; background: rgba(255,255,255,0.85); backdrop-filter: blur(16px); border-radius: 10px; padding: 8px 22px; }
+.status-item { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #5a7a9a; }
+.s-dot { width: 6px; height: 6px; border-radius: 50%; }
+.s-dot.on { background: #34d399; }
+.s-dot.blue { background: #4a8ad4; }
+.s-dot.gold { background: #c8a830; }
+
+.zoom-ctrl { position: absolute; bottom: 16px; right: 16px; z-index: 20; display: flex; flex-direction: column; gap: 3px; }
+.zoom-btn { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.85); backdrop-filter: blur(16px); border: 1px solid rgba(60,130,210,0.12); color: #4a8ad4; cursor: pointer; }
+
+.cj-project { background: #fff; border: 1px solid rgba(60,130,210,0.08); border-radius: 10px; padding: 13px; margin-bottom: 9px; transition: all 0.2s; }
+.cj-project:hover { border-color: rgba(60,130,210,0.2); box-shadow: 0 4px 14px rgba(30,80,160,0.07); }
+.cj-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
+.cj-pname { font-size: 13px; font-weight: 600; color: #1a3a5e; }
+.cj-badge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 5px; font-size: 10px; font-weight: 600; }
+.cj-badge.teal { background: rgba(20,170,170,0.1); color: #18a0a0; }
+.cj-badge.purple { background: rgba(150,80,210,0.1); color: #9650d2; }
+.cj-badge.blue { background: rgba(60,140,220,0.1); color: #3a8ed4; }
+.cj-meta { display: flex; gap: 14px; margin-bottom: 9px; }
+.cj-meta span { font-size: 11px; color: #7a9ab0; display: flex; align-items: center; gap: 4px; }
+.cj-meta i { font-size: 10px; }
+.cj-desc { font-size: 12px; color: #4a6a8a; line-height: 1.5; margin-bottom: 10px; }
+.cj-footer { display: flex; gap: 6px; }
+.cj-btn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 0; border-radius: 7px; font-size: 11.5px; font-weight: 500; cursor: pointer; border: none; transition: all 0.18s; }
+.cj-btn.locate { background: rgba(52,211,153,0.1); color: #20a870; }
+.cj-btn.locate:hover { background: rgba(52,211,153,0.18); }
+.cj-btn.detail { background: rgba(60,140,220,0.1); color: #3a8ed4; }
+.cj-btn.detail:hover { background: rgba(60,140,220,0.18); }
+
+.cj-back { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #4a8ad4; cursor: pointer; padding: 6px 0 12px; font-weight: 500; }
+.cj-back:hover { color: #2a78c0; }
+.cj-info-bar { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.cj-info-chip { display: flex; align-items: center; gap: 5px; background: rgba(60,140,220,0.06); border-radius: 6px; padding: 4px 10px; font-size: 11px; color: #4a6a8a; }
+.cj-info-chip i { color: #4a8ad4; font-size: 10px; }
+.cj-section-title { font-size: 12px; font-weight: 600; color: #1a3a5e; margin: 14px 0 8px; display: flex; align-items: center; gap: 6px; }
+.cj-section-title i { color: #4a8ad4; font-size: 13px; }
+.cj-photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+.cj-photo { aspect-ratio: 4/3; border-radius: 8px; overflow: hidden; cursor: pointer; position: relative; border: 1px solid rgba(60,130,210,0.1); transition: all 0.2s; }
+.cj-photo:hover { border-color: rgba(60,130,210,0.3); transform: translateY(-1px); }
+.cj-photo img { width: 100%; height: 100%; object-fit: cover; }
+.cj-photo .photo-tag { position: absolute; bottom: 3px; left: 3px; background: rgba(0,0,0,0.55); backdrop-filter: blur(4px); color: #fff; font-size: 9px; padding: 2px 6px; border-radius: 4px; }
+.cj-photo.selected { border-color: #2a78c0; box-shadow: 0 0 0 2px rgba(42,120,192,0.3); }
+.cj-action-group { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.cj-action-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 500; cursor: pointer; border: 1px solid; background: #fff; }
+.cj-action-btn i { font-size: 14px; width: 18px; text-align: center; }
+.cj-action-btn.draw { color: #3a8ed4; border-color: rgba(60,140,220,0.15); }
+.cj-action-btn.draw:hover { background: rgba(60,140,220,0.06); }
+.cj-action-btn.adjust { color: #e08830; border-color: rgba(220,140,40,0.15); }
+.cj-action-btn.adjust:hover { background: rgba(220,140,40,0.06); }
+.cj-action-btn.material { color: #9650d2; border-color: rgba(150,80,210,0.15); }
+.cj-action-btn.material:hover { background: rgba(150,80,210,0.06); }
+.cj-action-btn.measure { color: #9650d2; border-color: rgba(150,80,210,0.15); }
+.cj-action-btn.report { color: #20a870; border-color: rgba(52,211,153,0.15); }
+
+.photo-float {
+  position: absolute; top: 16px; right: 320px; z-index: 35;
+  width: 380px; background: rgba(255,255,255,0.94); backdrop-filter: blur(16px);
+  border: 1px solid rgba(60,130,210,0.15); border-radius: 14px;
+  display: none; flex-direction: column;
+}
+.photo-float.show { display: flex; }
+.pf-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid rgba(60,130,210,0.08); }
+.pf-title { font-size: 12px; font-weight: 600; color: #1a3a5e; }
+.pf-close { width: 24px; height: 24px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #7aa0c0; cursor: pointer; background: none; border: none; }
+.pf-close:hover { background: rgba(60,130,210,0.1); }
+.pf-img-wrap { position: relative; width: 100%; aspect-ratio: 4/3; background: #0a1a30; overflow: hidden; cursor: crosshair; }
+.pf-img-wrap img { width: 100%; height: 100%; object-fit: contain; }
+.pf-crop-overlay { position: absolute; inset: 0; background: transparent; z-index: 5; }
+.pf-crop-box { position: absolute; border: 2px solid #4a8ad4; background: rgba(74,138,212,0.15); box-shadow: 0 0 0 9999px rgba(0,0,0,0.45); display: none; z-index: 6; }
+.pf-crop-box.active { display: block; }
+.pf-crop-box::before { content: '裁剪区域'; position: absolute; top: -22px; left: 0; font-size: 10px; color: #fff; background: rgba(74,138,212,0.85); padding: 2px 8px; border-radius: 4px; white-space: nowrap; }
+.pf-crop-actions { position: absolute; bottom: 8px; right: 8px; z-index: 7; display: none; gap: 4px; }
+.pf-crop-actions.active { display: flex; }
+.pf-crop-confirm, .pf-crop-cancel { padding: 5px 12px; border-radius: 5px; font-size: 10.5px; font-weight: 500; cursor: pointer; border: none; }
+.pf-crop-confirm { background: #2a78c0; color: #fff; }
+.pf-crop-cancel { background: rgba(255,255,255,0.9); color: #5a7a9a; border: 1px solid rgba(60,130,210,0.15); }
+.pf-crop-thumb { position: absolute; top: 8px; left: 8px; z-index: 8; width: 80px; border: 2px solid #4a8ad4; border-radius: 6px; overflow: hidden; display: none; background: #fff; }
+.pf-crop-thumb.show { display: block; }
+.pf-crop-thumb img { width: 100%; display: block; }
+.pf-crop-thumb-label { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(74,138,212,0.85); color: #fff; font-size: 9px; text-align: center; padding: 2px 0; }
+.pf-toolbar { display: flex; justify-content: center; gap: 2px; padding: 8px 10px; border-top: 1px solid rgba(60,130,210,0.06); }
+.pf-tool { width: 34px; height: 32px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: #4a8ad4; font-size: 13px; cursor: pointer; background: none; border: none; }
+.pf-tool:hover { background: rgba(60,140,220,0.08); }
+.pf-tool.crop-active { background: rgba(60,140,220,0.15); color: #2a78c0; }
+.pf-info { padding: 10px 14px; border-top: 1px solid rgba(60,130,210,0.06); display: flex; gap: 14px; font-size: 11px; color: #5a7a9a; }
+
+.material-panel {
+  position: absolute; top: 16px; right: 320px; z-index: 35;
+  width: 300px; background: rgba(255,255,255,0.94); backdrop-filter: blur(16px);
+  border: 1px solid rgba(150,80,210,0.2); border-radius: 14px;
+  display: none; flex-direction: column;
+}
+.material-panel.show { display: flex; }
+.mp-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid rgba(150,80,210,0.08); }
+.mp-title { font-size: 12px; font-weight: 600; color: #1a3a5e; }
+.mp-close { width: 24px; height: 24px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #7aa0c0; cursor: pointer; background: none; border: none; }
+.mp-close:hover { background: rgba(150,80,210,0.1); color: #9650d2; }
+.mp-body { padding: 12px 14px; }
+.mp-tip { font-size: 11px; color: #7a9ab0; margin-bottom: 10px; }
+.mp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+.mp-texture {
+  aspect-ratio: 1; border-radius: 8px; overflow: hidden; cursor: pointer;
+  border: 2px solid rgba(150,80,210,0.1); background: rgba(150,80,210,0.05);
+  display: flex; align-items: center; justify-content: center;
+  position: relative;
+}
+.mp-texture:hover { border-color: rgba(150,80,210,0.3); }
+.mp-texture.selected { border-color: #9650d2; box-shadow: 0 0 0 2px rgba(150,80,210,0.25); }
+.mp-texture img { width: 100%; height: 100%; object-fit: cover; }
+.mp-texture .mp-check {
+  position: absolute; top: 3px; right: 3px; width: 16px; height: 16px;
+  background: #9650d2; color: #fff; border-radius: 50%; font-size: 9px;
+  display: none; align-items: center; justify-content: center;
+}
+.mp-texture.selected .mp-check { display: flex; }
+.mp-apply {
+  width: 100%; padding: 10px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; border: none; background: linear-gradient(135deg, #9650d2, #b070e8); color: #fff;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.mp-apply:hover { box-shadow: 0 4px 14px rgba(150,80,210,0.3); }
+
+.draw-toolbar, .adjust-toolbar {
+  position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); z-index: 40;
+  background: rgba(255,255,255,0.92); backdrop-filter: blur(16px);
+  border-radius: 12px; padding: 8px 12px;
+  display: none; gap: 4px;
+}
+.draw-toolbar.show, .adjust-toolbar.show { display: flex; }
+.dt-label, .at-label { font-size: 12px; font-weight: 600; padding-right: 10px; border-right: 1px solid rgba(60,130,210,0.15); margin-right: 4px; white-space: nowrap; }
+.dt-label { color: #3a8ed4; }
+.at-label { color: #e08830; }
+.dt-btn, .at-btn { padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 500; cursor: pointer; border: none; background: rgba(60,140,220,0.06); color: #4a6a8a; display: flex; align-items: center; gap: 5px; }
+.dt-btn.danger, .at-btn.danger { background: rgba(220,80,80,0.06); color: #c85050; }
+.dt-btn.success, .at-btn.success { background: rgba(52,211,153,0.1); color: #20a870; }
+.at-dir { display: flex; gap: 3px; }
+.at-dir-btn { width: 32px; height: 32px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: #e08830; cursor: pointer; border: 1px solid rgba(220,140,40,0.12); background: rgba(220,140,40,0.04); }
+.at-sep { width: 1px; height: 24px; background: rgba(220,140,40,0.12); margin: 0 6px; }
+
+/* ========== 测量浮层面板（按钮下方弹出）========== */
+.measure-float-panel {
+  position: absolute;
+  background: rgba(255,255,255,0.98);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(150,80,210,0.25);
+  border-radius: 14px;
+  box-shadow: 0 8px 32px rgba(30,80,160,0.2);
+  width: 320px;
+  max-height: calc(100vh - 40px);
+  z-index: 45;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+.measure-float-panel.show { display: flex; animation: panelFadeIn 0.2s ease; }
+@keyframes panelFadeIn {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.mfp-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 14px; background: linear-gradient(135deg, #f5f0ff, #fff);
+  border-bottom: 1px solid rgba(150,80,210,0.12);
+}
+.mfp-title { font-size: 12px; font-weight: 600; color: #1a3a5e; display: flex; align-items: center; gap: 6px; }
+.mfp-close { width: 24px; height: 24px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #7aa0c0; cursor: pointer; }
+.mfp-close:hover { background: rgba(150,80,210,0.1); color: #9650d2; }
+.mfp-body {
+  padding: 12px;
+  overflow-y: auto;
+  max-height: calc(100vh - 95px);
+}
+
+/* 测量类型选择 */
+.measure-types {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px;
+}
+.measure-type-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 4px; border-radius: 8px; border: 1px solid rgba(60,130,210,0.12);
+  cursor: pointer; transition: all 0.15s; background: #fff;
+  font-size: 10px; color: #4a6a8a;
+}
+.measure-type-btn i { font-size: 16px; color: #9650d2; }
+.measure-type-btn:hover { border-color: rgba(150,80,210,0.3); background: rgba(150,80,210,0.04); }
+.measure-type-btn.selected { border-color: #9650d2; background: rgba(150,80,210,0.08); color: #9650d2; }
+
+/* 当前测量结果显示 */
+.current-measure-result {
+  background: rgba(150,80,210,0.06); border-radius: 10px; padding: 10px; margin-bottom: 12px;
+  border: 1px solid rgba(150,80,210,0.12);
+}
+.cmr-label { font-size: 10px; color: #7a9ab0; margin-bottom: 6px; display: flex; align-items: center; gap: 4px; }
+
+/* 当前测量结果表格 */
+.measure-result-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.measure-result-table th {
+  background: rgba(150,80,210,0.08);
+  color: #4a6a8a;
+  font-weight: 600;
+  padding: 7px 6px;
+  text-align: center;
+  border-bottom: 1px solid rgba(150,80,210,0.12);
+}
+.measure-result-table td {
+  padding: 7px 6px;
+  text-align: center;
+  color: #1a3a5e;
+  border-bottom: 1px solid rgba(60,130,210,0.06);
+}
+.measure-result-table td:nth-child(1) {
+  text-align: left;
+  color: #4a6a8a;
+  font-weight: 500;
+}
+.measure-result-table td:nth-child(2) {
+  font-weight: 700;
+  color: #2a78c0;
+}
+.measure-result-table tr:last-child td { border-bottom: none; }
+.mrt-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  margin: 0 2px;
+}
+.mrt-btn.plus { background: rgba(52,211,153,0.12); color: #20a870; }
+.mrt-btn.minus { background: rgba(220,80,80,0.12); color: #c85050; }
+.mrt-btn.plus:hover { background: rgba(52,211,153,0.22); }
+.mrt-btn.minus:hover { background: rgba(220,80,80,0.22); }
+
+.measure-start-btn {
+  width: 100%; padding: 8px; border-radius: 8px; font-size: 12px; font-weight: 600;
+  cursor: pointer; border: none; background: linear-gradient(135deg, #9650d2, #b070e8);
+  color: #fff; display: flex; align-items: center; justify-content: center; gap: 6px;
+  margin-bottom: 12px;
+}
+.measure-start-btn:hover { box-shadow: 0 4px 12px rgba(150,80,210,0.3); }
+
+/* 测量记录列表 */
+.measure-record-list {
+  border-top: 1px solid rgba(60,130,210,0.08);
+  padding-top: 10px;
+  max-height: none;
+  overflow-y: visible;
+}
+.record-item {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 8px; background: rgba(60,140,220,0.03); border-radius: 8px;
+  margin-bottom: 6px; font-size: 11px;
+}
+.record-info { display: flex; gap: 8px; align-items: center; flex: 1; }
+.record-type {
+  background: rgba(150,80,210,0.1); color: #9650d2; padding: 2px 6px; border-radius: 4px;
+  font-weight: 600; min-width: 55px; text-align: center;
+}
+.record-value { font-weight: 600; color: #1a3a5e; }
+.record-unit { color: #7a9ab0; }
+.record-actions { display: flex; gap: 6px; }
+.record-plus, .record-minus, .record-del {
+  width: 22px; height: 22px; border-radius: 4px; display: flex; align-items: center;
+  justify-content: center; cursor: pointer; font-size: 9px;
+}
+.record-plus { background: rgba(52,211,153,0.1); color: #20a870; }
+.record-minus { background: rgba(220,80,80,0.1); color: #c85050; }
+.record-del { background: rgba(220,80,80,0.08); color: #c85050; }
+
+.record-total {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px; background: linear-gradient(135deg, rgba(150,80,210,0.08), rgba(60,140,220,0.04));
+  border-radius: 8px; margin-top: 10px; border: 1px solid rgba(150,80,210,0.12);
+}
+.total-label { font-size: 11px; font-weight: 600; color: #1a3a5e; }
+.total-value { font-size: 16px; font-weight: 700; color: #2a78c0; }
+
+.report-modal {
+  position: fixed; inset: 0; z-index: 150; background: rgba(10,20,40,0.5); backdrop-filter: blur(4px);
+  display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none;
+}
+.report-modal.show { opacity: 1; pointer-events: auto; }
+.rpt-card { background: #fff; border-radius: 16px; padding: 24px; width: 420px; max-height: 80vh; overflow-y: auto; }
+.rpt-progress { width: 100%; height: 6px; background: rgba(60,130,210,0.1); border-radius: 3px; margin: 14px 0; }
+.rpt-progress-bar { height: 100%; background: linear-gradient(90deg, #20a870, #34d399); width: 0; }
+
+.nav-group-title { font-size: 11px; font-weight: 600; color: #7aa0c0; padding: 12px 16px 5px; }
+.mini-switch { width: 36px; height: 20px; border-radius: 10px; background: rgba(60,130,210,0.15); cursor: pointer; position: relative; }
+.mini-switch.on { background: #4a8ad4; }
+.mini-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left 0.2s; }
+.mini-switch.on::after { left: 18px; }
+.app-toast { position: fixed; top: 80px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.75); backdrop-filter: blur(8px); color: #fff; padding: 8px 20px; border-radius: 8px; font-size: 13px; z-index: 300; }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <div class="viewport" id="viewport">
+    <div class="draw-overlay" id="drawOverlay"></div>
+  </div>
+
+  <div class="project-info">
+    <div class="project-info-row"><span class="pi-icon blue"><i class="fa-solid fa-hashtag"></i></span><span class="pi-label">项目编号</span><span class="pi-value">120000110383</span></div>
+    <div class="project-info-row"><span class="pi-icon teal"><i class="fa-solid fa-location-dot"></i></span><span class="pi-label">小区区域</span><span class="pi-value">天津市 · 滨海新区</span></div>
+    <div class="project-info-row"><span class="pi-icon gold"><i class="fa-solid fa-building"></i></span><span class="pi-label">项目名称</span><span class="pi-value">锦绣华府（1#楼）</span></div>
+  </div>
+
+  <div class="toolbar-left">
+    <button class="tb-btn active" data-tip="初始" onclick="toolClick(this,'init')"><i class="fa-solid fa-house"></i></button>
+    <button class="tb-btn" data-tip="模型" onclick="toolClick(this,'model')"><i class="fa-solid fa-cube"></i></button>
+    <button class="tb-btn" data-tip="组件" onclick="toolClick(this,'component')"><i class="fa-solid fa-puzzle-piece"></i></button>
+    <button class="tb-btn" data-tip="图层" onclick="toolClick(this,'layer')"><i class="fa-solid fa-layer-group"></i></button>
+    <div class="tb-divider"></div>
+    <button class="tb-btn" data-tip="采集" onclick="toolClick(this,'collect')"><i class="fa-solid fa-camera"></i></button>
+    <button class="tb-btn" data-tip="测量" onclick="toolClick(this,'measure')"><i class="fa-solid fa-ruler"></i></button>
+    <div class="tb-divider"></div>
+    <button class="tb-btn" data-tip="省流" onclick="toolClick(this,'savelow')"><i class="fa-solid fa-bolt"></i></button>
+    <button class="tb-btn" data-tip="面板" onclick="togglePanelMenu(this)"><i class="fa-solid fa-table-columns"></i></button>
+  </div>
+
+  <div class="panel-submenu" id="panelSubmenu">
+    <div class="ps-item" onclick="openRightPanel('viewpoint')"><i class="fa-solid fa-compass"></i> 视角</div>
+    <div class="ps-item" onclick="openRightPanel('property')"><i class="fa-solid fa-building"></i> 楼盘</div>
+    <div class="ps-item" onclick="openRightPanel('settings')"><i class="fa-solid fa-gear"></i> 设置</div>
+  </div>
+
+  <div class="right-panel" id="rightPanel">
+    <div class="rp-header"><span class="rp-title" id="rpTitle"><i class="fa-solid fa-building"></i> 楼盘信息</span><button class="rp-close" onclick="closeRightPanel()"><i class="fa-solid fa-xmark"></i></button></div>
+    <div class="rp-body" id="rpBody"></div>
+  </div>
+
+  <div class="photo-float" id="photoFloat">
+    <div class="pf-header"><span class="pf-title"><i class="fa-solid fa-image"></i> 采集照片</span><button class="pf-close" onclick="closePhotoFloat()"><i class="fa-solid fa-xmark"></i></button></div>
+    <div class="pf-img-wrap" id="pfImgWrap">
+      <img id="pfImg" src="">
+      <div class="pf-crop-overlay" id="pfCropOverlay"></div>
+      <div class="pf-crop-box" id="pfCropBox"></div>
+      <div class="pf-crop-actions" id="pfCropActions">
+        <button class="pf-crop-confirm" id="cropConfirmBtn">确认裁剪</button>
+        <button class="pf-crop-cancel" id="cropCancelBtn">取消</button>
+      </div>
+      <div class="pf-crop-thumb" id="pfCropThumb">
+        <img id="pfCropThumbImg" src="">
+        <span class="pf-crop-thumb-label">裁剪材质</span>
+      </div>
+    </div>
+    <div class="pf-toolbar">
+      <button class="pf-tool" onclick="pfAction('fullscreen')"><i class="fa-solid fa-expand"></i></button>
+      <button class="pf-tool" id="cropToolBtn" onclick="pfAction('crop')"><i class="fa-solid fa-crop-simple"></i></button>
+      <button class="pf-tool" onclick="pfAction('reset')"><i class="fa-solid fa-arrows-rotate"></i></button>
+      <button class="pf-tool" onclick="pfAction('zoomin')"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+      <button class="pf-tool" onclick="pfAction('zoomout')"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+    </div>
+    <div class="pf-info" id="pfInfo">
+      <span class="pf-info-item"><i class="fa-solid fa-user"></i> <span id="pfCollector">—</span></span>
+      <span class="pf-info-item"><i class="fa-regular fa-clock"></i> <span id="pfTime">—</span></span>
+      <span class="pf-info-item"><i class="fa-solid fa-tag"></i> <span id="pfType">—</span></span>
+    </div>
+  </div>
+
+  <div class="material-panel" id="materialPanel">
+    <div class="mp-header"><span class="mp-title"><i class="fa-solid fa-fill-drip"></i> 材质贴图</span><button class="mp-close" onclick="closeMaterialPanel()"><i class="fa-solid fa-xmark"></i></button></div>
+    <div class="mp-body">
+      <div class="mp-tip">✂️ 裁剪照片获得材质，点击选中后「应用到绘制区域」</div>
+      <div class="mp-grid" id="mpGrid"></div>
+      <button class="mp-apply" id="applyMaterialBtn"><i class="fa-solid fa-check"></i> 应用到绘制区域</button>
+    </div>
+  </div>
+
+  <div class="draw-toolbar" id="drawToolbar">
+    <span class="dt-label"><i class="fa-solid fa-pen-nib"></i> 绘制模式</span>
+    <button class="dt-btn danger" id="clearPointsBtn"><i class="fa-solid fa-eraser"></i> 清除点</button>
+    <button class="dt-btn success" id="cancelDrawBtn"><i class="fa-solid fa-check"></i> 完成</button>
+  </div>
+
+  <div class="adjust-toolbar" id="adjustToolbar">
+    <span class="at-label"><i class="fa-solid fa-arrows-up-down-left-right"></i> 调整区域</span>
+    <div class="at-dir">
+      <button class="at-dir-btn" onclick="adjustArea('up')"><i class="fa-solid fa-arrow-up"></i></button>
+      <button class="at-dir-btn" onclick="adjustArea('down')"><i class="fa-solid fa-arrow-down"></i></button>
+      <button class="at-dir-btn" onclick="adjustArea('left')"><i class="fa-solid fa-arrow-left"></i></button>
+      <button class="at-dir-btn" onclick="adjustArea('right')"><i class="fa-solid fa-arrow-right"></i></button>
+    </div>
+    <div class="at-sep"></div>
+    <button class="at-btn" onclick="adjustArea('enlarge')"><i class="fa-solid fa-up-right-and-down-left-from-center"></i> 放大</button>
+    <button class="at-btn" onclick="adjustArea('shrink')"><i class="fa-solid fa-down-left-and-up-right-to-center"></i> 缩小</button>
+    <div class="at-sep"></div>
+    <button class="at-btn success" id="closeAdjustBtn"><i class="fa-solid fa-check"></i> 确认</button>
+  </div>
+
+  <!-- 测量浮层面板（按钮下方弹出） -->
+  <div class="measure-float-panel" id="measureFloatPanel">
+    <div class="mfp-header">
+      <span class="mfp-title"><i class="fa-solid fa-ruler-combined"></i> 测量工具</span>
+      <div class="mfp-close" onclick="closeMeasureFloatPanel()"><i class="fa-solid fa-xmark"></i></div>
+    </div>
+    <div class="mfp-body">
+      <!-- 测量类型选择 -->
+      <div class="measure-types" id="measureTypes">
+        <div class="measure-type-btn" data-type="plane"><i class="fa-solid fa-vector-square"></i><span>平面</span></div>
+        <div class="measure-type-btn" data-type="facade"><i class="fa-solid fa-building"></i><span>立面</span></div>
+        <div class="measure-type-btn" data-type="slope"><i class="fa-solid fa-chart-line"></i><span>斜面</span></div>
+        <div class="measure-type-btn" data-type="horizontal"><i class="fa-solid fa-arrows-left-right"></i><span>水平</span></div>
+        <div class="measure-type-btn" data-type="spatial"><i class="fa-solid fa-cube"></i><span>空间</span></div>
+        <div class="measure-type-btn" data-type="circle"><i class="fa-regular fa-circle"></i><span>圆形</span></div>
+      </div>
+
+      <!-- 当前测量结果表格 -->
+      <div class="current-measure-result" id="currentMeasureResult">
+        <div class="cmr-label"><i class="fa-solid fa-chart-simple"></i> 本次测量结果</div>
+        <table class="measure-result-table">
+          <thead>
+            <tr>
+              <th>测量项</th>
+              <th>数值</th>
+              <th>单位</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>空间面积</td>
+              <td id="resultSpaceArea">0.00</td>
+              <td>m²</td>
+              <td>
+                <button class="mrt-btn plus" onclick="adjustCurrentMeasureValue('spaceArea', 0.10)">+</button>
+                <button class="mrt-btn minus" onclick="adjustCurrentMeasureValue('spaceArea', -0.10)">-</button>
+              </td>
+            </tr>
+            <tr>
+              <td>投影面积</td>
+              <td id="resultProjectionArea">0.00</td>
+              <td>m²</td>
+              <td>
+                <button class="mrt-btn plus" onclick="adjustCurrentMeasureValue('projectionArea', 0.10)">+</button>
+                <button class="mrt-btn minus" onclick="adjustCurrentMeasureValue('projectionArea', -0.10)">-</button>
+              </td>
+            </tr>
+            <tr>
+              <td>空间距离</td>
+              <td id="resultSpaceDistance">0.00</td>
+              <td>m</td>
+              <td>
+                <button class="mrt-btn plus" onclick="adjustCurrentMeasureValue('spaceDistance', 0.10)">+</button>
+                <button class="mrt-btn minus" onclick="adjustCurrentMeasureValue('spaceDistance', -0.10)">-</button>
+              </td>
+            </tr>
+            <tr>
+              <td>水平距离</td>
+              <td id="resultHorizontalDistance">0.00</td>
+              <td>m</td>
+              <td>
+                <button class="mrt-btn plus" onclick="adjustCurrentMeasureValue('horizontalDistance', 0.10)">+</button>
+                <button class="mrt-btn minus" onclick="adjustCurrentMeasureValue('horizontalDistance', -0.10)">-</button>
+              </td>
+            </tr>
+            <tr>
+              <td>落差距离</td>
+              <td id="resultFallDistance">0.00</td>
+              <td>m</td>
+              <td>
+                <button class="mrt-btn plus" onclick="adjustCurrentMeasureValue('fallDistance', 0.10)">+</button>
+                <button class="mrt-btn minus" onclick="adjustCurrentMeasureValue('fallDistance', -0.10)">-</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <button class="measure-start-btn" id="startMeasureBtn"><i class="fa-solid fa-play"></i> 开始测量</button>
+
+      <!-- 测量记录列表 -->
+      <div class="measure-record-list" id="measureRecordList">
+        <div style="text-align:center;padding:15px;color:#7a9ab0;font-size:11px;">暂无测量记录</div>
+      </div>
+      <div class="record-total" id="recordTotal">
+        <span class="total-label"><i class="fa-solid fa-calculator"></i> 合计</span>
+        <span><span class="total-value" id="totalValue">0.00</span><span class="total-unit" id="totalUnit">m²</span></span>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button class="measure-start-btn" id="clearAllRecordsBtn" style="background:#c85050; margin-bottom:0; flex:1">清空全部</button>
+        <button class="measure-start-btn" id="confirmMeasureBtn" style="background:#20a870; margin-bottom:0; flex:1">确认测量</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="compass-box" onclick="toast('朝北视角')"><img src="https://www.coze.cn/s/31gjESV968k/" alt="罗盘"></div>
+  <div class="zoom-ctrl"><button class="zoom-btn" onclick="toast('放大')"><i class="fa-solid fa-plus"></i></button><button class="zoom-btn" onclick="toast('缩小')"><i class="fa-solid fa-minus"></i></button></div>
+  <div class="status-bar"><span class="status-item"><span class="s-dot on"></span> 就绪</span><span class="status-item"><span class="s-dot blue"></span> 实景模型</span><span class="status-item">经度 117.2048 | 纬度 39.0842</span></div>
+</div>
+
+<div class="report-modal" id="reportModal">
+  <div class="rpt-card"><div class="rpt-title"><i class="fa-solid fa-file-pdf"></i> 检测报告</div>
+    <div class="rpt-sub">锦绣华府 1#楼 — 测量记录</div>
+    <div class="rpt-progress" id="rptProgress"><div class="rpt-progress-bar" id="rptBar"></div></div>
+    <div id="rptStatus" style="text-align:center;font-size:12px;">准备生成…</div>
+    <div class="rpt-footer"><button class="rpt-btn cancel" id="closeReportBtn">关闭</button><button class="rpt-btn download" id="downloadReportBtn">生成</button></div>
+  </div>
+</div>
+
+<script>
+// ========== DOM 元素 ==========
+const viewport = document.getElementById('viewport');
+const drawOverlay = document.getElementById('drawOverlay');
+const photoFloat = document.getElementById('photoFloat');
+const materialPanel = document.getElementById('materialPanel');
+const drawToolbar = document.getElementById('drawToolbar');
+const adjustToolbar = document.getElementById('adjustToolbar');
+const measureFloatPanel = document.getElementById('measureFloatPanel');
+const reportModal = document.getElementById('reportModal');
+const rightPanel = document.getElementById('rightPanel');
+const pfImg = document.getElementById('pfImg');
+const pfCropOverlay = document.getElementById('pfCropOverlay');
+const pfCropBox = document.getElementById('pfCropBox');
+const pfCropActions = document.getElementById('pfCropActions');
+const pfCropThumb = document.getElementById('pfCropThumb');
+const pfCropThumbImg = document.getElementById('pfCropThumbImg');
+const cropToolBtn = document.getElementById('cropToolBtn');
+const mpGrid = document.getElementById('mpGrid');
+
+// ========== 测量相关变量 ==========
+let currentMeasureType = 'plane';
+let isMeasuring = false;
+let measurePoints = [];
+let measureTempElements = [];
+let measureRecords = [];  // {id, type, spaceArea, projectionArea, spaceDistance, horizontalDistance, fallDistance}
+let recordIdCounter = 0;
+
+// 当前测量结果缓存：用于支持表格中的加减修改，并保证保存的是修改后的数值
+let currentMeasureResultData = {
+  spaceArea: 0,
+  projectionArea: 0,
+  spaceDistance: 0,
+  horizontalDistance: 0,
+  fallDistance: 0
+};
+
+function updateCurrentMeasureResultTable() {
+  document.getElementById('resultSpaceArea').textContent = currentMeasureResultData.spaceArea.toFixed(2);
+  document.getElementById('resultProjectionArea').textContent = currentMeasureResultData.projectionArea.toFixed(2);
+  document.getElementById('resultSpaceDistance').textContent = currentMeasureResultData.spaceDistance.toFixed(2);
+  document.getElementById('resultHorizontalDistance').textContent = currentMeasureResultData.horizontalDistance.toFixed(2);
+  document.getElementById('resultFallDistance').textContent = currentMeasureResultData.fallDistance.toFixed(2);
+}
+
+function setCurrentMeasureResult(result) {
+  currentMeasureResultData = {
+    spaceArea: result.spaceArea || 0,
+    projectionArea: result.projectionArea || 0,
+    spaceDistance: result.spaceDistance || 0,
+    horizontalDistance: result.horizontalDistance || 0,
+    fallDistance: result.fallDistance || 0
+  };
+  updateCurrentMeasureResultTable();
+}
+
+function adjustCurrentMeasureValue(field, delta) {
+  if (!Object.prototype.hasOwnProperty.call(currentMeasureResultData, field)) return;
+  let newValue = currentMeasureResultData[field] + delta;
+  if (newValue < 0) newValue = 0;
+  currentMeasureResultData[field] = parseFloat(newValue.toFixed(2));
+  updateCurrentMeasureResultTable();
+}
+
+// 模拟在实景三维上测量（实际项目中这里应该调用三维引擎API获取真实坐标）
+function performMeasureOnModel(points, type) {
+  // 根据点的数量模拟测量结果
+  const pointCount = points.length;
+  if (pointCount === 2) {
+    // 距离类测量
+    const distance = parseFloat((Math.random() * 8 + 1).toFixed(2));
+    return {
+      spaceDistance: distance,
+      horizontalDistance: parseFloat((distance * 0.9).toFixed(2)),
+      fallDistance: parseFloat((distance * 0.3).toFixed(2)),
+      spaceArea: 0,
+      projectionArea: 0
+    };
+  } else {
+    // 面积类测量（3个点或圆形）
+    const area = parseFloat((Math.random() * 15 + 2).toFixed(2));
+    return {
+      spaceArea: area,
+      projectionArea: parseFloat((area * 0.85).toFixed(2)),
+      spaceDistance: 0,
+      horizontalDistance: 0,
+      fallDistance: 0
+    };
+  }
+}
+
+function startMeasure() {
+  if (isMeasuring) { toast('测量进行中，请继续点击或取消'); return; }
+  isMeasuring = true;
+  measurePoints = [];
+  clearTempMeasureElements();
+  
+  let needPoints = 2;
+  if (currentMeasureType === 'plane' || currentMeasureType === 'facade' || currentMeasureType === 'slope' || currentMeasureType === 'spatial') {
+    needPoints = 3;
+  } else if (currentMeasureType === 'circle') {
+    needPoints = 3; // 三点定圆
+  } else {
+    needPoints = 2;
+  }
+  
+  const typeNames = { plane:'平面', facade:'立面', slope:'斜面', horizontal:'水平', spatial:'空间', circle:'圆形' };
+  toast(`开始测量 ${typeNames[currentMeasureType]}，请在模型上点击 ${needPoints} 个点`);
+  showMeasureTip(`📍 请在三维模型上点击 ${needPoints} 个点进行${typeNames[currentMeasureType]}测量`);
+  
+  viewport.addEventListener('click', onMeasureClick);
+}
+
+function showMeasureTip(msg) {
+  const tipDiv = document.getElementById('measureTip');
+  if (tipDiv) tipDiv.remove();
+  const tip = document.createElement('div');
+  tip.id = 'measureTip';
+  tip.style.cssText = 'position:fixed;bottom:100px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.75);color:#ffaa00;padding:8px 20px;border-radius:8px;z-index:200;font-size:13px;pointer-events:none';
+  tip.textContent = msg;
+  document.body.appendChild(tip);
+  setTimeout(() => tip.remove(), 3000);
+}
+
+function clearTempMeasureElements() {
+  measureTempElements.forEach(el => el.remove());
+  measureTempElements = [];
+}
+
+function onMeasureClick(e) {
+  if (!isMeasuring) return;
+  const rect = viewport.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  if (x < 0 || x > rect.width || y < 0 || y > rect.height) return;
+  
+  measurePoints.push({ x, y, screenX: e.clientX, screenY: e.clientY });
+  
+  // 显示点击的点
+  const point = document.createElement('div');
+  point.className = 'measure-temp-point';
+  point.style.left = e.clientX + 'px';
+  point.style.top = e.clientY + 'px';
+  document.body.appendChild(point);
+  measureTempElements.push(point);
+  
+  // 画线
+  if (measurePoints.length >= 2) {
+    const p1 = measurePoints[measurePoints.length - 2];
+    const p2 = measurePoints[measurePoints.length - 1];
+    const dx = p2.screenX - p1.screenX;
+    const dy = p2.screenY - p1.screenY;
+    const length = Math.sqrt(dx * dx + dy * dy);
+    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    const line = document.createElement('div');
+    line.className = 'measure-temp-line';
+    line.style.left = p1.screenX + 'px';
+    line.style.top = p1.screenY + 'px';
+    line.style.width = length + 'px';
+    line.style.transform = `rotate(${angle}deg)`;
+    document.body.appendChild(line);
+    measureTempElements.push(line);
+  }
+  
+  let needPoints = 2;
+  if (currentMeasureType === 'plane' || currentMeasureType === 'facade' || currentMeasureType === 'slope' || currentMeasureType === 'spatial') {
+    needPoints = 3;
+  } else if (currentMeasureType === 'circle') {
+    needPoints = 3;
+  }
+  
+  const typeNames = { plane:'平面', facade:'立面', slope:'斜面', horizontal:'水平', spatial:'空间', circle:'圆形' };
+  showMeasureTip(`📍 已点击 ${measurePoints.length}/${needPoints} 个点`);
+  
+  if (measurePoints.length === needPoints) {
+    // 测量完成，计算所有5个结果
+    const result = performMeasureOnModel(measurePoints, currentMeasureType);
+    
+    // 显示结果到表格
+    setCurrentMeasureResult(result);
+    
+    viewport.removeEventListener('click', onMeasureClick);
+    
+    // 显示保存按钮
+    const saveBtn = document.createElement('button');
+    saveBtn.className = 'measure-temp-save';
+    saveBtn.innerHTML = '✓ 保存本次测量结果';
+    saveBtn.onclick = () => {
+      // 保存表格中经过加减调整后的结果
+      addRecordToMeasureList({ ...currentMeasureResultData });
+      saveBtn.remove();
+      resetMeasuring();
+    };
+    document.body.appendChild(saveBtn);
+    measureTempElements.push(saveBtn);
+    isMeasuring = false;
+    
+    toast(`测量完成！空间面积:${result.spaceArea.toFixed(2)}m² 投影面积:${result.projectionArea.toFixed(2)}m² 空间距离:${result.spaceDistance.toFixed(2)}m`);
+  }
+}
+
+function resetMeasuring() {
+  isMeasuring = false;
+  measurePoints = [];
+  clearTempMeasureElements();
+  viewport.removeEventListener('click', onMeasureClick);
+}
+
+function addRecordToMeasureList(result) {
+  const typeNames = { plane:'平面', facade:'立面', slope:'斜面', horizontal:'水平', spatial:'空间', circle:'圆形' };
+  measureRecords.push({
+    id: recordIdCounter++,
+    type: currentMeasureType,
+    typeName: typeNames[currentMeasureType],
+    spaceArea: result.spaceArea,
+    projectionArea: result.projectionArea,
+    spaceDistance: result.spaceDistance,
+    horizontalDistance: result.horizontalDistance,
+    fallDistance: result.fallDistance
+  });
+  renderMeasureRecords();
+  updateRecordTotal();
+  toast(`已保存 ${typeNames[currentMeasureType]} 测量结果`);
+}
+
+function updateRecordValue(id, field, delta) {
+  const index = measureRecords.findIndex(r => r.id === id);
+  if (index !== -1) {
+    let newVal = measureRecords[index][field] + delta;
+    if (newVal < 0) newVal = 0;
+    measureRecords[index][field] = parseFloat(newVal.toFixed(2));
+    renderMeasureRecords();
+    updateRecordTotal();
+  }
+}
+
+function deleteRecord(id) {
+  measureRecords = measureRecords.filter(r => r.id !== id);
+  renderMeasureRecords();
+  updateRecordTotal();
+  toast('已删除该记录');
+}
+
+function clearAllRecords() {
+  if (measureRecords.length > 0) {
+    measureRecords = [];
+    recordIdCounter = 0;
+    renderMeasureRecords();
+    updateRecordTotal();
+    toast('已清空全部测量记录');
+  } else {
+    toast('暂无测量记录');
+  }
+}
+
+function renderMeasureRecords() {
+  const container = document.getElementById('measureRecordList');
+  if (!container) return;
+  if (measureRecords.length === 0) {
+    container.innerHTML = '<div style="text-align:center;padding:15px;color:#7a9ab0;font-size:11px;">暂无测量记录</div>';
+    return;
+  }
+  let html = '';
+  measureRecords.forEach(record => {
+    html += `
+      <div class="record-item">
+        <div class="record-info">
+          <span class="record-type">${record.typeName}</span>
+          <span class="record-value">${record.spaceArea.toFixed(2)}</span><span class="record-unit">m²</span>
+          <span style="color:#7a9ab0;">|</span>
+          <span class="record-value">${record.spaceDistance.toFixed(2)}</span><span class="record-unit">m</span>
+        </div>
+        <div class="record-actions">
+          <div class="record-plus" onclick="updateRecordValue(${record.id}, 'spaceArea', 0.1)"><i class="fa-solid fa-plus"></i></div>
+          <div class="record-minus" onclick="updateRecordValue(${record.id}, 'spaceArea', -0.1)"><i class="fa-solid fa-minus"></i></div>
+          <div class="record-del" onclick="deleteRecord(${record.id})"><i class="fa-solid fa-trash-can"></i></div>
+        </div>
+      </div>`;
+  });
+  container.innerHTML = html;
+}
+
+function updateRecordTotal() {
+  let totalSpaceArea = 0, totalProjectionArea = 0, totalSpaceDistance = 0, totalHorizontalDistance = 0, totalFallDistance = 0;
+  measureRecords.forEach(r => {
+    totalSpaceArea += r.spaceArea;
+    totalProjectionArea += r.projectionArea;
+    totalSpaceDistance += r.spaceDistance;
+    totalHorizontalDistance += r.horizontalDistance;
+    totalFallDistance += r.fallDistance;
+  });
+  // 显示有数据的合计
+  if (totalSpaceArea > 0) {
+    document.getElementById('totalValue').textContent = totalSpaceArea.toFixed(2);
+    document.getElementById('totalUnit').textContent = 'm²';
+  } else if (totalSpaceDistance > 0) {
+    document.getElementById('totalValue').textContent = totalSpaceDistance.toFixed(2);
+    document.getElementById('totalUnit').textContent = 'm';
+  } else {
+    document.getElementById('totalValue').textContent = '0.00';
+    document.getElementById('totalUnit').textContent = 'm²';
+  }
+}
+
+function confirmMeasureRecords() {
+  if (measureRecords.length === 0) { toast('暂无测量记录'); return; }
+  closeMeasureFloatPanel();
+  let summary = '测量记录汇总：\n';
+  measureRecords.forEach(r => {
+    summary += `${r.typeName}: 面积=${r.spaceArea.toFixed(2)}m², 距离=${r.spaceDistance.toFixed(2)}m\n`;
+  });
+  toast(summary);
+}
+
+function selectMeasureType(type) {
+  currentMeasureType = type;
+  document.querySelectorAll('.measure-type-btn').forEach(btn => {
+    if (btn.getAttribute('data-type') === type) btn.classList.add('selected');
+    else btn.classList.remove('selected');
+  });
+  toast(`已选择: ${type}`);
+}
+
+function openMeasureFloatPanel(btnElement) {
+  // 面板固定显示在左侧工具栏右侧，从顶部开始，避免底部内容被屏幕裁掉
+  const rect = btnElement.getBoundingClientRect();
+  const panelWidth = 320;
+  const margin = 12;
+
+  let left = rect.right + margin;
+  if (left + panelWidth > window.innerWidth - margin) {
+    left = Math.max(margin, window.innerWidth - panelWidth - margin);
+  }
+
+  measureFloatPanel.style.left = left + 'px';
+  measureFloatPanel.style.top = '20px';
+  measureFloatPanel.classList.add('show');
+}
+
+function closeMeasureFloatPanel() {
+  measureFloatPanel.classList.remove('show');
+  resetMeasuring();
+}
+
+// ========== 以下为原有功能（裁剪、绘制、调整等）==========
+// 项目数据
+const projects = [
+  { id:1, name:'1#楼入口地面', type:'地面', badge:'teal', area:'1#楼 · 1F入口', status:'已处理', hasTexture: true, textureUrl: '1cd524584eb5dfb01058a4fc7efca63b.png', rect: { left: 200, top: 150, width: 280, height: 200 } },
+  { id:2, name:'1#楼北侧外墙', type:'墙面', badge:'purple', area:'1#楼 · 北侧', status:'未处理', hasTexture: false, textureUrl: null, rect: null },
+  { id:3, name:'1#楼F3楼板', type:'楼层', badge:'blue', area:'1#楼 · 3层', status:'未处理', hasTexture: false, textureUrl: null, rect: null },
+  { id:4, name:'2#楼车库地面', type:'地面', badge:'teal', area:'2#楼 · B1层', status:'未处理', hasTexture: false, textureUrl: null, rect: null },
+  { id:5, name:'3#楼电梯间墙面', type:'墙面', badge:'purple', area:'3#楼 · 1F电梯间', status:'未处理', hasTexture: false, textureUrl: null, rect: null },
+  { id:6, name:'5#楼F1楼板', type:'楼层', badge:'blue', area:'5#楼 · 1层', status:'未处理', hasTexture: false, textureUrl: null, rect: null },
+  { id:7, name:'7#楼露台地面', type:'地面', badge:'teal', area:'7#楼 · 顶楼露台', status:'未处理', hasTexture: false, textureUrl: null, rect: null },
+  { id:8, name:'8#楼南侧外墙', type:'墙面', badge:'purple', area:'8#楼 · 南侧', status:'未处理', hasTexture: false, textureUrl: null, rect: null },
+];
+
+const photoData = [
+  { id:1, src:'1cd524584eb5dfb01058a4fc7efca63b.png', tag:'地面破损', collector:'张三', time:'2026-06-05 09:12', type:'地面' },
+  { id:2, src:'0e908a6f71c3a69fa343c24774d9d2db.png', tag:'墙面裂缝', collector:'张三', time:'2026-06-05 09:15', type:'墙面' },
+  { id:3, src:'1cd524584eb5dfb01058a4fc7efca63b.png', tag:'整体视角', collector:'李四', time:'2026-06-05 09:18', type:'地面' },
+  { id:4, src:'0e908a6f71c3a69fa343c24774d9d2db.png', tag:'裂缝特写', collector:'李四', time:'2026-06-05 10:02', type:'墙面' },
+  { id:5, src:'1cd524584eb5dfb01058a4fc7efca63b.png', tag:'侧方位', collector:'王五', time:'2026-06-05 10:05', type:'地面' },
+  { id:6, src:'0e908a6f71c3a69fa343c24774d9d2db.png', tag:'对比照', collector:'王五', time:'2026-06-05 10:30', type:'墙面' },
+];
+
+function initMaterialPanel() {
+  mpGrid.innerHTML = '';
+  for(let i = 0; i < 4; i++) {
+    let imgSrc = (i % 2 === 0) ? '1cd524584eb5dfb01058a4fc7efca63b.png' : '0e908a6f71c3a69fa343c24774d9d2db.png';
+    const div = document.createElement('div');
+    div.className = 'mp-texture';
+    div.innerHTML = `<img src="${imgSrc}"><span class="mp-check"><i class="fa-solid fa-check"></i></span>`;
+    div.onclick = () => selectMaterial(div, i);
+    mpGrid.appendChild(div);
+  }
+}
+initMaterialPanel();
+
+function selectMaterial(el, idx) {
+  document.querySelectorAll('.mp-texture').forEach(t => t.classList.remove('selected'));
+  el.classList.add('selected');
+  selectedMaterialIdx = idx;
+  toast('已选择材质 #' + (idx + 1));
+}
+
+let selectedMaterialIdx = null;
+
+function updateCropMaterial(dataUrl) {
+  const firstSlot = mpGrid.children[0];
+  if (firstSlot) {
+    firstSlot.innerHTML = `<img src="${dataUrl}"><span class="mp-check"><i class="fa-solid fa-check"></i></span>`;
+    selectMaterial(firstSlot, 0);
+  }
+  toast('✅ 裁剪完成！材质已添加');
+}
+
+function openMaterialPanel() {
+  selectedMaterialIdx = null;
+  document.querySelectorAll('.mp-texture').forEach(t => t.classList.remove('selected'));
+  closePhotoFloat();
+  materialPanel.classList.add('show');
+}
+
+function closeMaterialPanel() { materialPanel.classList.remove('show'); }
+
+function applyMaterialToDrawArea() {
+  if (!drawOverlay.classList.contains('active')) { toast('请先绘制一个区域'); return; }
+  if (selectedMaterialIdx === null) { toast('请先选择材质'); return; }
+  const selectedSlot = document.querySelector('.mp-texture.selected');
+  let imgSrc = selectedSlot?.querySelector('img')?.src;
+  if (!imgSrc) { toast('请选择有效的材质图片'); return; }
+  drawOverlay.style.backgroundImage = `url('${imgSrc}')`;
+  drawOverlay.style.backgroundSize = 'cover';
+  drawOverlay.style.backgroundPosition = 'center';
+  drawOverlay.classList.add('has-texture');
+  closeMaterialPanel();
+  toast('✅ 材质已应用到区域');
+}
+
+function showDrawArea(rect, textureUrl = null) {
+  drawOverlay.style.left = rect.left + 'px';
+  drawOverlay.style.top = rect.top + 'px';
+  drawOverlay.style.width = rect.width + 'px';
+  drawOverlay.style.height = rect.height + 'px';
+  drawOverlay.classList.add('active');
+  if (textureUrl) {
+    drawOverlay.style.backgroundImage = `url('${textureUrl}')`;
+    drawOverlay.style.backgroundSize = 'cover';
+    drawOverlay.classList.add('has-texture');
+  }
+  makeDrawAreaDraggable();
+}
+
+function hideDrawArea() { drawOverlay.classList.remove('active'); }
+
+function makeDrawAreaDraggable() {
+  let isDragging = false, startX, startY, startLeft, startTop;
+  const onMouseDown = (e) => {
+    if (e.target !== drawOverlay) return;
+    isDragging = true;
+    startX = e.clientX; startY = e.clientY;
+    startLeft = parseFloat(drawOverlay.style.left);
+    startTop = parseFloat(drawOverlay.style.top);
+    drawOverlay.style.cursor = 'grabbing';
+    e.preventDefault();
+  };
+  const onMouseMove = (e) => {
+    if (!isDragging) return;
+    let newLeft = startLeft + (e.clientX - startX);
+    let newTop = startTop + (e.clientY - startY);
+    drawOverlay.style.left = Math.max(0, Math.min(window.innerWidth - parseFloat(drawOverlay.style.width), newLeft)) + 'px';
+    drawOverlay.style.top = Math.max(0, Math.min(window.innerHeight - parseFloat(drawOverlay.style.height), newTop)) + 'px';
+  };
+  const onMouseUp = () => { isDragging = false; drawOverlay.style.cursor = 'move'; };
+  drawOverlay.removeEventListener('mousedown', drawOverlay._dragStart);
+  drawOverlay._dragStart = onMouseDown;
+  drawOverlay.addEventListener('mousedown', drawOverlay._dragStart);
+  window.removeEventListener('mousemove', drawOverlay._dragMove);
+  drawOverlay._dragMove = onMouseMove;
+  window.addEventListener('mousemove', drawOverlay._dragMove);
+  window.removeEventListener('mouseup', drawOverlay._dragEnd);
+  drawOverlay._dragEnd = onMouseUp;
+  window.addEventListener('mouseup', drawOverlay._dragEnd);
+  drawOverlay.style.cursor = 'move';
+}
+
+let isDrawingMode = false;
+let drawPoints = [];
+let drawPointElements = [];
+
+function enterDrawMode() {
+  if (isDrawingMode) { toast('已在绘制模式'); return; }
+  isDrawingMode = true;
+  drawPoints = [];
+  drawPointElements.forEach(el => el.remove());
+  drawPointElements = [];
+  drawToolbar.classList.add('show');
+  adjustToolbar.classList.remove('show');
+  viewport.style.cursor = 'crosshair';
+  showDrawTip('📍 请点击第 1 个点（矩形左上角）');
+}
+
+function cancelDrawMode() {
+  isDrawingMode = false;
+  drawPointElements.forEach(el => el.remove());
+  drawPointElements = [];
+  drawPoints = [];
+  drawToolbar.classList.remove('show');
+  viewport.style.cursor = 'default';
+  hideDrawTip();
+  toast('已退出绘制模式');
+}
+
+function clearDrawingPoints() {
+  drawPointElements.forEach(el => el.remove());
+  drawPointElements = [];
+  drawPoints = [];
+  if (isDrawingMode) showDrawTip('📍 已清除，请重新点击第 1 个点');
+}
+
+function showDrawTip(msg) {
+  let tip = document.getElementById('drawTip');
+  if (!tip) { tip = document.createElement('div'); tip.id = 'drawTip'; tip.className = 'draw-tip'; document.body.appendChild(tip); }
+  tip.textContent = msg;
+  tip.style.display = 'block';
+}
+function hideDrawTip() { const tip = document.getElementById('drawTip'); if (tip) tip.style.display = 'none'; }
+
+function onViewportClickForDraw(e) {
+  if (!isDrawingMode) return;
+  const rect = viewport.getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  if (x < 0 || x > rect.width || y < 0 || y > rect.height) return;
+  drawPoints.push({ x, y });
+  const point = document.createElement('div');
+  point.className = 'draw-point';
+  point.style.left = e.clientX + 'px';
+  point.style.top = e.clientY + 'px';
+  point.textContent = drawPoints.length;
+  document.body.appendChild(point);
+  drawPointElements.push(point);
+  if (drawPoints.length === 1) showDrawTip('📍 请点击第 2 个点（矩形右上角）');
+  else if (drawPoints.length === 2) showDrawTip('📍 请点击第 3 个点（矩形右下角）');
+  else if (drawPoints.length === 3) showDrawTip('📍 请点击第 4 个点（矩形左下角）');
+  else if (drawPoints.length === 4) generateRectangle();
+}
+
+function generateRectangle() {
+  const minX = Math.min(...drawPoints.map(p => p.x));
+  const maxX = Math.max(...drawPoints.map(p => p.x));
+  const minY = Math.min(...drawPoints.map(p => p.y));
+  const maxY = Math.max(...drawPoints.map(p => p.y));
+  drawOverlay.style.left = minX + 'px';
+  drawOverlay.style.top = minY + 'px';
+  drawOverlay.style.width = (maxX - minX) + 'px';
+  drawOverlay.style.height = (maxY - minY) + 'px';
+  drawOverlay.classList.add('active');
+  drawPointElements.forEach(el => el.remove());
+  drawPointElements = [];
+  drawPoints = [];
+  isDrawingMode = false;
+  drawToolbar.classList.remove('show');
+  viewport.style.cursor = 'default';
+  hideDrawTip();
+  makeDrawAreaDraggable();
+  toast('✅ 矩形已生成！');
+}
+
+function enterAdjustMode() {
+  if (!drawOverlay.classList.contains('active')) { toast('请先创建一个绘制区域'); return; }
+  adjustToolbar.classList.add('show');
+  drawToolbar.classList.remove('show');
+  toast('🔧 使用方向键调整区域');
+}
+
+function adjustArea(dir) {
+  if (!drawOverlay.classList.contains('active')) return;
+  let left = parseFloat(drawOverlay.style.left), top = parseFloat(drawOverlay.style.top);
+  let width = parseFloat(drawOverlay.style.width), height = parseFloat(drawOverlay.style.height);
+  const step = 5, sizeStep = 10;
+  switch(dir) {
+    case 'up': top = Math.max(0, top - step); break;
+    case 'down': top = Math.min(window.innerHeight - height, top + step); break;
+    case 'left': left = Math.max(0, left - step); break;
+    case 'right': left = Math.min(window.innerWidth - width, left + step); break;
+    case 'enlarge': width = Math.min(800, width + sizeStep); height = Math.min(600, height + sizeStep); break;
+    case 'shrink': width = Math.max(50, width - sizeStep); height = Math.max(50, height - sizeStep); break;
+  }
+  drawOverlay.style.left = left + 'px';
+  drawOverlay.style.top = top + 'px';
+  drawOverlay.style.width = width + 'px';
+  drawOverlay.style.height = height + 'px';
+}
+
+function closeAdjustToolbar() { adjustToolbar.classList.remove('show'); toast('✅ 区域调整完成'); }
+
+// 裁剪功能
+let cropMode = false;
+let cropPoint1 = null, cropPoint2 = null;
+
+function enterCropMode() {
+  if (cropMode) { exitCropMode(); return; }
+  cropMode = true;
+  cropPoint1 = null;
+  cropPoint2 = null;
+  cropToolBtn.classList.add('crop-active');
+  toast('✂️ 裁剪模式：在照片上点击第一个点');
+  pfImgWrap.style.cursor = 'crosshair';
+  pfImgWrap.addEventListener('click', onPhotoClickForCrop);
+}
+
+function exitCropMode() {
+  cropMode = false;
+  cropPoint1 = null;
+  cropPoint2 = null;
+  cropToolBtn.classList.remove('crop-active');
+  pfImgWrap.style.cursor = 'default';
+  pfImgWrap.removeEventListener('click', onPhotoClickForCrop);
+  pfCropBox.classList.remove('active');
+  pfCropActions.classList.remove('active');
+}
+
+function onPhotoClickForCrop(e) {
+  if (!cropMode) return;
+  const wrapRect = pfImgWrap.getBoundingClientRect();
+  const imgRect = getImageDisplayRect(pfImg, pfImgWrap);
+  let clickX = e.clientX - wrapRect.left;
+  let clickY = e.clientY - wrapRect.top;
+  if (clickX < imgRect.offsetX || clickX > imgRect.offsetX + imgRect.displayW ||
+      clickY < imgRect.offsetY || clickY > imgRect.offsetY + imgRect.displayH) {
+    toast('请点击图片区域内');
+    return;
+  }
+  const imgRelX = (clickX - imgRect.offsetX) / imgRect.displayW;
+  const imgRelY = (clickY - imgRect.offsetY) / imgRect.displayH;
+  if (cropPoint1 === null) {
+    cropPoint1 = { x: imgRelX, y: imgRelY, screenX: clickX, screenY: clickY };
+    toast('📍 已记录第一个点，请点击第二个点');
+  } else {
+    cropPoint2 = { x: imgRelX, y: imgRelY, screenX: clickX, screenY: clickY };
+    const minX = Math.min(cropPoint1.screenX, cropPoint2.screenX);
+    const maxX = Math.max(cropPoint1.screenX, cropPoint2.screenX);
+    const minY = Math.min(cropPoint1.screenY, cropPoint2.screenY);
+    const maxY = Math.max(cropPoint1.screenY, cropPoint2.screenY);
+    pfCropBox.style.left = minX + 'px';
+    pfCropBox.style.top = minY + 'px';
+    pfCropBox.style.width = (maxX - minX) + 'px';
+    pfCropBox.style.height = (maxY - minY) + 'px';
+    pfCropBox.classList.add('active');
+    pfCropActions.classList.add('active');
+    toast('✂️ 已选择区域，点击「确认裁剪」或「取消」');
+  }
+}
+
+function getImageDisplayRect(img, container) {
+  const containerRect = container.getBoundingClientRect();
+  const imgW = img.naturalWidth;
+  const imgH = img.naturalHeight;
+  const containerW = containerRect.width;
+  const containerH = containerRect.height;
+  if (imgW === 0 || imgH === 0) return { displayW: containerW, displayH: containerH, offsetX: 0, offsetY: 0 };
+  const imgRatio = imgW / imgH;
+  const containerRatio = containerW / containerH;
+  if (imgRatio > containerRatio) {
+    return { displayW: containerW, displayH: containerW / imgRatio, offsetX: 0, offsetY: (containerH - containerW / imgRatio) / 2 };
+  } else {
+    return { displayW: containerH * imgRatio, displayH: containerH, offsetX: (containerW - containerH * imgRatio) / 2, offsetY: 0 };
+  }
+}
+
+function confirmCrop() {
+  if (!cropPoint1 || !cropPoint2) { toast('请先选择裁剪区域'); return; }
+  const minX = Math.min(cropPoint1.x, cropPoint2.x);
+  const maxX = Math.max(cropPoint1.x, cropPoint2.x);
+  const minY = Math.min(cropPoint1.y, cropPoint2.y);
+  const maxY = Math.max(cropPoint1.y, cropPoint2.y);
+  const pixelX = minX * pfImg.naturalWidth;
+  const pixelY = minY * pfImg.naturalHeight;
+  const pixelW = (maxX - minX) * pfImg.naturalWidth;
+  const pixelH = (maxY - minY) * pfImg.naturalHeight;
+  if (pixelW < 5 || pixelH < 5) { toast('裁剪区域太小'); return; }
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(pixelW));
+  canvas.height = Math.max(1, Math.floor(pixelH));
+  const ctx = canvas.getContext('2d');
+  try {
+    ctx.drawImage(pfImg, pixelX, pixelY, pixelW, pixelH, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/png');
+    pfCropThumbImg.src = dataUrl;
+    pfCropThumb.classList.add('show');
+    updateCropMaterial(dataUrl);
+    exitCropMode();
+    pfCropBox.classList.remove('active');
+    pfCropActions.classList.remove('active');
+    toast('✅ 裁剪完成！材质已添加');
+  } catch(e) { toast('裁剪失败'); }
+}
+
+function cancelCrop() { exitCropMode(); pfCropBox.classList.remove('active'); pfCropActions.classList.remove('active'); toast('已取消裁剪'); }
+
+function openPhotoFloat(src, collector, time, type, id) {
+  pfImg.src = src;
+  document.getElementById('pfCollector').textContent = collector;
+  document.getElementById('pfTime').textContent = time;
+  document.getElementById('pfType').textContent = type;
+  document.querySelectorAll('.cj-photo').forEach(p => p.classList.remove('selected'));
+  const el = document.getElementById('photo-' + id);
+  if (el) el.classList.add('selected');
+  closeMaterialPanel();
+  exitCropMode();
+  pfCropThumb.classList.remove('show');
+  photoFloat.classList.add('show');
+}
+
+function closePhotoFloat() { photoFloat.classList.remove('show'); exitCropMode(); pfCropThumb.classList.remove('show'); document.querySelectorAll('.cj-photo').forEach(p => p.classList.remove('selected')); }
+
+function pfAction(action) {
+  switch(action) {
+    case 'fullscreen': document.getElementById('pfImgWrap').requestFullscreen(); break;
+    case 'crop': enterCropMode(); break;
+    case 'reset': pfImg.style.transform = 'scale(1)'; exitCropMode(); toast('已重置'); break;
+    case 'zoomin': let zoom = parseFloat(pfImg.style.transform?.replace('scale(', '') || 1); zoom = Math.min(zoom + 0.2, 3); pfImg.style.transform = `scale(${zoom})`; break;
+    case 'zoomout': let zoomOut = parseFloat(pfImg.style.transform?.replace('scale(', '') || 1); zoomOut = Math.max(zoomOut - 0.2, 0.6); pfImg.style.transform = `scale(${zoomOut})`; break;
+  }
+}
+
+function buildCollectProjectList() {
+  let html = '';
+  projects.forEach(p => {
+    const statusTag = p.status === '已处理' ? '<span style="margin-left:8px;font-size:10px;color:#20a870;"><i class="fa-solid fa-check-circle"></i> 已处理</span>' : '';
+    html += `<div class="cj-project"><div class="cj-head"><span class="cj-pname">${p.name}${statusTag}</span><span class="cj-badge ${p.badge}">${p.type}</span></div><div class="cj-meta"><span><i class="fa-solid fa-location-dot"></i> ${p.area}</span><span><i class="fa-solid fa-camera"></i> 6张</span></div><div class="cj-desc">${p.desc || '采集数据待处理'}</div><div class="cj-footer"><button class="cj-btn locate" onclick="locateProject(${p.id})"><i class="fa-solid fa-crosshairs"></i> 定位</button><button class="cj-btn detail" onclick="viewProject(${p.id})"><i class="fa-solid fa-images"></i> 详情</button></div></div>`;
+  });
+  return html;
+}
+
+function locateProject(id) {
+  const project = projects.find(p => p.id === id);
+  if (!project) return;
+  viewport.classList.add('fly-in');
+  toast('🛩️ 飞行定位至：' + project.name);
+  setTimeout(() => viewport.classList.remove('fly-in'), 1400);
+  if (project.hasTexture && project.rect) {
+    setTimeout(() => { showDrawArea(project.rect, project.textureUrl); toast('✅ 已加载破损区域（已贴图）'); }, 500);
+  } else {
+    setTimeout(() => { hideDrawArea(); toast('✏️ 该项目未处理，请点击「绘制破损区域」手动添加'); }, 500);
+  }
+}
+
+function viewProject(id) { openRightPanel('collect-detail'); }
+
+function buildCollectDetail() {
+  let html = `<div class="cj-back" onclick="openRightPanel('collect')"><i class="fa-solid fa-chevron-left"></i> 返回项目列表</div>
+    <div class="cj-info-bar"><span class="cj-info-chip"><i class="fa-solid fa-camera"></i> 6张照片</span><span class="cj-info-chip"><i class="fa-solid fa-user"></i> 张三 / 李四</span></div>
+    <div class="cj-section-title"><i class="fa-solid fa-images"></i> APP端采集照片</div>
+    <div class="cj-photo-grid">`;
+  photoData.forEach(p => {
+    html += `<div class="cj-photo" id="photo-${p.id}" onclick="openPhotoFloat('${p.src}','${p.collector}','${p.time}','${p.type}',${p.id})"><img src="${p.src}"><span class="photo-tag">${p.tag}</span></div>`;
+  });
+  html += `</div><div class="cj-section-title"><i class="fa-solid fa-map-pin"></i> 破损区域标注</div>
+    <div class="cj-action-group">
+      <button class="cj-action-btn draw" onclick="enterDrawMode()"><i class="fa-solid fa-pen-nib"></i> 绘制破损区域（点击4个点）</button>
+      <button class="cj-action-btn adjust" onclick="enterAdjustMode()"><i class="fa-solid fa-arrows-up-down-left-right"></i> 调整绘制区域</button>
+      <button class="cj-action-btn material" onclick="openMaterialPanel()"><i class="fa-solid fa-fill-drip"></i> 材质贴图</button>
+      <button class="cj-action-btn measure" id="measureBtnInDetail" onclick="openMeasureFloatPanel(this)"><i class="fa-solid fa-ruler-combined"></i> 测量破损区域</button>
+      <button class="cj-action-btn report" onclick="openReportModal()"><i class="fa-solid fa-file-pdf"></i> 生成检测报告</button>
+    </div>`;
+  return html;
+}
+
+function openRightPanel(type) {
+  closePanelMenu();
+  const title = document.getElementById('rpTitle');
+  const body = document.getElementById('rpBody');
+  if (type === 'collect') {
+    title.innerHTML = '<i class="fa-solid fa-camera"></i> 采集项目';
+    body.innerHTML = buildCollectProjectList();
+  } else if (type === 'collect-detail') {
+    title.innerHTML = '<i class="fa-solid fa-camera"></i> 采集详情';
+    body.innerHTML = buildCollectDetail();
+  } else if (type === 'property') {
+    title.innerHTML = '<i class="fa-solid fa-building"></i> 楼盘表';
+    body.innerHTML = '<table class="lp-table"><thead><tr><th>楼栋</th><th>层数</th><th>状态</th></tr></thead><tbody><tr><td>1#楼</td><td>32层</td><td><span class="lp-tag green">已入库</span></td></tr><tr><td>2#楼</td><td>28层</td><td><span class="lp-tag green">已入库</span></td></tr></tbody></table>';
+  } else if (type === 'viewpoint') {
+    title.innerHTML = '<i class="fa-solid fa-compass"></i> 视角控制';
+    body.innerHTML = '<div class="view-direction"><div class="vd-btn vd-nw" onclick="moveView(\'西北\')">↖</div><div class="vd-btn vd-n" onclick="moveView(\'北\')">↑</div><div class="vd-btn vd-ne" onclick="moveView(\'东北\')">↗</div><div class="vd-btn vd-w" onclick="moveView(\'西\')">←</div><div class="vd-btn vd-c center" onclick="moveView(\'重置\')">●</div><div class="vd-btn vd-e" onclick="moveView(\'东\')">→</div><div class="vd-btn vd-sw" onclick="moveView(\'西南\')">↙</div><div class="vd-btn vd-s" onclick="moveView(\'南\')">↓</div><div class="vd-btn vd-se" onclick="moveView(\'东南\')">↘</div></div>';
+  } else if (type === 'settings') {
+    title.innerHTML = '<i class="fa-solid fa-gear"></i> 场景设置';
+    body.innerHTML = '<div><div style="display:flex;justify-content:space-between;padding:10px 0;"><span>阴影效果</span><span class="mini-switch on"></span></div></div>';
+  }
+  rightPanel.classList.add('show');
+}
+
+function closeRightPanel() { rightPanel.classList.remove('show'); closePhotoFloat(); closeMaterialPanel(); }
+
+function openReportModal() { document.getElementById('rptBar').style.width = '0'; reportModal.classList.add('show'); }
+function closeReportModal() { reportModal.classList.remove('show'); }
+function downloadReport() { let p = 0; const timer = setInterval(() => { p += 20; document.getElementById('rptBar').style.width = p + '%'; if (p >= 100) clearInterval(timer); }, 400); toast('报告生成中'); }
+
+function toolClick(btn, tool) {
+  if (tool === 'savelow') { btn.classList.toggle('active'); toast('省流模式'); return; }
+  closePanelMenu();
+  if (tool === 'collect') { openRightPanel('collect'); return; }
+  if (tool === 'measure') { toast('请在详情页点击测量按钮'); return; }
+  toast(tool);
+}
+function togglePanelMenu(btn) {
+  const menu = document.getElementById('panelSubmenu');
+  if (menu.classList.contains('show')) { closePanelMenu(); return; }
+  const rect = btn.getBoundingClientRect();
+  const tbRect = document.getElementById('toolbarLeft').getBoundingClientRect();
+  menu.style.top = (rect.top - 10) + 'px';
+  menu.style.left = (tbRect.right + 8) + 'px';
+  menu.classList.add('show');
+}
+function closePanelMenu() { document.getElementById('panelSubmenu').classList.remove('show'); }
+function moveView(dir) { toast('视角转向：' + dir); }
+function toast(msg) {
+  const old = document.querySelector('.app-toast'); if (old) old.remove();
+  const t = document.createElement('div'); t.className = 'app-toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2000);
+}
+
+// ========== 事件绑定 ==========
+viewport.addEventListener('click', onViewportClickForDraw);
+document.getElementById('clearPointsBtn').onclick = clearDrawingPoints;
+document.getElementById('cancelDrawBtn').onclick = cancelDrawMode;
+document.getElementById('closeAdjustBtn').onclick = closeAdjustToolbar;
+document.getElementById('applyMaterialBtn').onclick = applyMaterialToDrawArea;
+document.getElementById('closeReportBtn').onclick = closeReportModal;
+document.getElementById('downloadReportBtn').onclick = downloadReport;
+document.getElementById('cropConfirmBtn').onclick = confirmCrop;
+document.getElementById('cropCancelBtn').onclick = cancelCrop;
+document.getElementById('startMeasureBtn').onclick = startMeasure;
+document.getElementById('clearAllRecordsBtn').onclick = clearAllRecords;
+document.getElementById('confirmMeasureBtn').onclick = confirmMeasureRecords;
+
+document.querySelectorAll('.measure-type-btn').forEach(btn => {
+  btn.onclick = () => selectMeasureType(btn.getAttribute('data-type'));
+});
+selectMeasureType('plane');
+
+toast('系统已就绪');
+</script>
+</body>
+</html>
